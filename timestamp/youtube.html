@@ -1,0 +1,1362 @@
+<!DOCTYPE html>
+<html lang="ja" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>YouTubeライブ タイムスタンプ・レコーダー</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700;800&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+    <!-- Font Awesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Inter"', '"Noto Sans JP"', 'sans-serif'],
+                        mono: ['"JetBrains Mono"', 'monospace'],
+                    },
+                    colors: {
+                        yt: {
+                            red: '#FF0000',
+                            redHover: '#CC0000',
+                            dark: '#0F0F0F',
+                            card: '#1E1E1E',
+                            cardHover: '#272727',
+                            border: '#303030'
+                        }
+                    },
+                    animation: {
+                        'slide-in': 'slideIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards',
+                        'pulse-slow': 'pulse 2.5s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+                    },
+                    keyframes: {
+                        slideIn: {
+                            '0%': { opacity: '0', transform: 'translateY(-8px)' },
+                            '100%': { opacity: '1', transform: 'translateY(0)' },
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+<body class="bg-slate-100 dark:bg-yt-dark text-slate-900 dark:text-slate-100 min-h-screen flex flex-col antialiased selection:bg-yt-red selection:text-white transition-colors duration-200">
+
+    <!-- ヘッダー -->
+    <header class="sticky top-0 z-30 bg-white/90 dark:bg-yt-dark/90 backdrop-blur-md border-b border-slate-200 dark:border-yt-border">
+        <div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5">
+                <div class="w-9 h-9 rounded-xl bg-yt-red flex items-center justify-center text-white shadow-md shadow-red-600/20 shrink-0">
+                    <i class="fa-brands fa-youtube text-xl"></i>
+                </div>
+                <div>
+                    <h1 class="text-base sm:text-lg font-bold tracking-tight leading-tight flex items-center gap-2">
+                        <span>YT Timestamp</span>
+                        <span id="liveBadge" class="hidden items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-yt-red/15 text-yt-red border border-yt-red/30">
+                            <span class="w-1.5 h-1.5 rounded-full bg-yt-red animate-ping"></span>
+                            REC
+                        </span>
+                    </h1>
+                    <p class="text-[11px] text-slate-500 dark:text-slate-400 hidden sm:block">配信チャプター＆コメント欄用タイムスタンプ記録</p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2">
+                <!-- 現在時刻表示（開始時刻逆算の参考用） -->
+                <div class="hidden md:flex items-center gap-1.5 text-xs font-mono bg-slate-200/70 dark:bg-yt-card px-3 py-1.5 rounded-lg text-slate-600 dark:text-slate-300 border border-slate-300/50 dark:border-yt-border">
+                    <i class="fa-regular fa-clock text-slate-400"></i>
+                    <span id="systemClock">--:--:--</span>
+                </div>
+
+                <!-- 開始時刻設定モーダルを開くボタン -->
+                <button 
+                    id="openStartTimeModalBtn" 
+                    type="button"
+                    class="text-xs font-semibold px-3 py-2 rounded-xl bg-slate-200/80 dark:bg-yt-card hover:bg-slate-300/80 dark:hover:bg-yt-cardHover text-slate-700 dark:text-slate-200 border border-slate-300/60 dark:border-yt-border transition flex items-center gap-1.5"
+                    title="配信開始時刻を手動設定・逆算する"
+                >
+                    <i class="fa-solid fa-sliders text-yt-red"></i>
+                    <span>開始時刻補正</span>
+                </button>
+
+                <!-- ダーク/ライトモード切替 -->
+                <button 
+                    id="themeToggleBtn" 
+                    type="button" 
+                    aria-label="テーマ切替"
+                    class="w-9 h-9 rounded-xl bg-slate-200/80 dark:bg-yt-card hover:bg-slate-300/80 dark:hover:bg-yt-cardHover text-slate-700 dark:text-slate-300 border border-slate-300/60 dark:border-yt-border flex items-center justify-center transition"
+                >
+                    <i id="themeIcon" class="fa-solid fa-sun text-amber-400"></i>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- メインコンテンツ（PCでは2カラム、モバイルでは1カラム） -->
+    <main class="flex-1 w-full max-w-6xl mx-auto px-4 py-5 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        
+        <!-- 左カラム：タイマー制御 ＆ 記録操作パネル (lg:col-span-5) -->
+        <div class="lg:col-span-5 flex flex-col gap-4 lg:sticky lg:top-20">
+            
+            <!-- 経過時間タイマーカード -->
+            <section class="bg-white dark:bg-yt-card rounded-2xl p-5 shadow-sm border border-slate-200 dark:border-yt-border relative overflow-hidden">
+                <div class="flex items-center justify-between mb-2">
+                    <span class="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                        <i class="fa-solid fa-stopwatch text-yt-red"></i>
+                        経過時間 (ELAPSED)
+                    </span>
+                    <span id="startTimeInfo" class="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                        開始: 未設定
+                    </span>
+                </div>
+
+                <!-- 巨大タイマー表示 -->
+                <div class="my-3 py-3 px-4 rounded-xl bg-slate-100 dark:bg-yt-dark border border-slate-200/80 dark:border-yt-border flex flex-col items-center justify-center">
+                    <div id="elapsedDisplay" class="font-mono text-5xl sm:text-6xl font-extrabold tracking-tight text-slate-900 dark:text-white tabular-nums select-none">
+                        0:00
+                    </div>
+                    <div class="mt-1 flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                        <span>YouTube形式プレビュー</span>
+                        <span id="timerStatusText" class="px-2 py-0.5 rounded bg-slate-200 dark:bg-yt-card text-slate-600 dark:text-slate-300 font-medium">待機中</span>
+                    </div>
+                </div>
+
+                <!-- タイマー操作ボタン群 -->
+                <div class="grid grid-cols-3 gap-2 mt-3">
+                    <button 
+                        id="startPauseBtn" 
+                        type="button"
+                        class="col-span-2 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white font-bold text-sm transition flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+                    >
+                        <i id="startPauseIcon" class="fa-solid fa-play"></i>
+                        <span id="startPauseText">配信開始 (0:00)</span>
+                    </button>
+                    <button 
+                        id="resetTimerBtn" 
+                        type="button"
+                        class="py-2.5 px-3 rounded-xl bg-slate-200 dark:bg-yt-cardHover hover:bg-slate-300 dark:hover:bg-neutral-700 active:scale-[0.98] text-slate-700 dark:text-slate-300 font-semibold text-xs transition flex items-center justify-center gap-1.5 border border-slate-300/60 dark:border-yt-border cursor-pointer"
+                        title="タイマーをリセット"
+                    >
+                        <i class="fa-solid fa-rotate-left"></i>
+                        <span>リセット</span>
+                    </button>
+                </div>
+
+                <!-- 押し忘れ救済：リアルタイム経過時間微調整バー -->
+                <div class="mt-3 pt-3 border-t border-slate-200/80 dark:border-yt-border flex items-center justify-between gap-1">
+                    <span class="text-[11px] font-medium text-slate-500 dark:text-slate-400 shrink-0">現在時間ズレ調整:</span>
+                    <div class="flex items-center gap-1 flex-wrap justify-end">
+                        <button type="button" data-timer-adjust="-10" class="timer-adj-btn px-2 py-1 text-[11px] font-mono font-semibold rounded-lg bg-slate-100 dark:bg-yt-dark hover:bg-slate-200 dark:hover:bg-neutral-800 border border-slate-200 dark:border-yt-border text-slate-600 dark:text-slate-300 transition">-10s</button>
+                        <button type="button" data-timer-adjust="-1" class="timer-adj-btn px-2 py-1 text-[11px] font-mono font-semibold rounded-lg bg-slate-100 dark:bg-yt-dark hover:bg-slate-200 dark:hover:bg-neutral-800 border border-slate-200 dark:border-yt-border text-slate-600 dark:text-slate-300 transition">-1s</button>
+                        <button type="button" data-timer-adjust="1" class="timer-adj-btn px-2 py-1 text-[11px] font-mono font-semibold rounded-lg bg-slate-100 dark:bg-yt-dark hover:bg-slate-200 dark:hover:bg-neutral-800 border border-slate-200 dark:border-yt-border text-slate-600 dark:text-slate-300 transition">+1s</button>
+                        <button type="button" data-timer-adjust="10" class="timer-adj-btn px-2 py-1 text-[11px] font-mono font-semibold rounded-lg bg-slate-100 dark:bg-yt-dark hover:bg-slate-200 dark:hover:bg-neutral-800 border border-slate-200 dark:border-yt-border text-slate-600 dark:text-slate-300 transition">+10s</button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- タイムスタンプ記録アクションカード -->
+            <section class="bg-white dark:bg-yt-card rounded-2xl p-5 shadow-sm border border-slate-200 dark:border-yt-border flex flex-col gap-3.5">
+                
+                <!-- プリセットタグ選択エリア -->
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <span class="text-xs font-semibold text-slate-500 dark:text-slate-400">クイックタグ（タップでメモ入力）</span>
+                        <button id="editTagsBtn" type="button" class="text-[11px] text-yt-red hover:underline font-medium flex items-center gap-1">
+                            <i class="fa-solid fa-pen-to-square"></i>
+                            <span>タグ編集</span>
+                        </button>
+                    </div>
+                    <div id="presetTagsContainer" class="flex flex-wrap gap-1.5">
+                        <!-- JSでタグボタンを生成 -->
+                    </div>
+                </div>
+
+                <!-- メモ入力欄 -->
+                <div class="relative flex items-center">
+                    <i class="fa-solid fa-comment-dots text-slate-400 text-sm absolute left-3.5 pointer-events-none"></i>
+                    <input 
+                        type="text" 
+                        id="memoInput" 
+                        placeholder="シーン名・メモを入力（Enterでも即記録）" 
+                        class="w-full pl-10 pr-9 py-3 text-sm bg-slate-100 dark:bg-yt-dark border border-slate-200 dark:border-yt-border focus:border-yt-red dark:focus:border-yt-red rounded-xl outline-none transition placeholder:text-slate-400 dark:placeholder:text-slate-500"
+                    >
+                    <button 
+                        id="clearMemoBtn" 
+                        type="button" 
+                        aria-label="クリア"
+                        class="hidden absolute right-3 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1"
+                    >
+                        <i class="fa-solid fa-circle-xmark"></i>
+                    </button>
+                </div>
+
+                <!-- メイン記録ボタン（YouTubeレッド） -->
+                <button 
+                    id="stampBtn" 
+                    type="button"
+                    class="w-full py-4 sm:py-5 px-6 rounded-2xl bg-yt-red hover:bg-yt-redHover active:scale-[0.98] text-white font-extrabold text-lg sm:text-xl shadow-lg shadow-red-600/25 transition-all duration-150 flex items-center justify-center gap-3 cursor-pointer select-none touch-manipulation"
+                >
+                    <i class="fa-solid fa-bookmark text-xl"></i>
+                    <span>タイムスタンプを記録</span>
+                </button>
+
+                <!-- 補助ボタン：0:00 チャプター追加 -->
+                <div class="flex items-center justify-between gap-2 pt-1">
+                    <button 
+                        id="addZeroChapterBtn" 
+                        type="button"
+                        class="flex-1 py-2 px-3 rounded-xl bg-slate-100 dark:bg-yt-dark hover:bg-slate-200 dark:hover:bg-yt-cardHover border border-slate-200 dark:border-yt-border text-xs font-semibold text-slate-700 dark:text-slate-300 transition flex items-center justify-center gap-1.5"
+                        title="YouTubeチャプター機能に必要な 0:00 の項目を先頭に追加します"
+                    >
+                        <i class="fa-solid fa-flag-checkered text-yt-red"></i>
+                        <span>「0:00 配信開始」を追加</span>
+                    </button>
+                </div>
+            </section>
+        </div>
+
+        <!-- 右カラム：記録リスト ＆ YouTube貼付用出力プレビュー (lg:col-span-7) -->
+        <div class="lg:col-span-7 flex flex-col gap-5">
+            
+            <!-- YouTube貼り付け用フォーマット出力ボックス -->
+            <section class="bg-white dark:bg-yt-card rounded-2xl p-5 shadow-sm border border-slate-200 dark:border-yt-border">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                    <div class="flex items-center gap-2">
+                        <i class="fa-solid fa-align-left text-yt-red"></i>
+                        <h2 class="text-sm sm:text-base font-bold">YouTubeコメント・概要欄用出力</h2>
+                        <span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 dark:bg-yt-dark text-slate-500 dark:text-slate-400">自動昇順</span>
+                    </div>
+                    <button 
+                        id="copyYoutubeFormatBtn" 
+                        type="button"
+                        class="py-2 px-4 rounded-xl bg-yt-red hover:bg-yt-redHover active:scale-95 text-white font-bold text-xs sm:text-sm transition flex items-center gap-2 shadow-sm shadow-red-600/20 cursor-pointer"
+                    >
+                        <i class="fa-regular fa-copy"></i>
+                        <span>YouTube用にコピー</span>
+                    </button>
+                </div>
+
+                <!-- 出力テキストプレビュー -->
+                <div class="relative">
+                    <textarea 
+                        id="youtubeOutputPreview" 
+                        readonly 
+                        rows="5"
+                        placeholder="ここにYouTubeへそのまま貼れる形式で出力されます&#10;例：&#10;0:00 配信開始&#10;12:34 見どころシーン"
+                        class="w-full p-3.5 font-mono text-xs sm:text-sm leading-relaxed bg-slate-100 dark:bg-yt-dark border border-slate-200 dark:border-yt-border rounded-xl text-slate-800 dark:text-slate-200 outline-none resize-y"
+                    ></textarea>
+                </div>
+                <p class="mt-2 text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                    <i class="fa-solid fa-circle-info text-slate-400"></i>
+                    <span>概要欄でチャプター機能を有効にするには、最初の行を「0:00」から始め、3つ以上のタイムスタンプを10秒以上の間隔で配置してください。</span>
+                </p>
+            </section>
+
+            <!-- 記録済みリスト＆一括オフセット補正 -->
+            <section class="bg-white dark:bg-yt-card rounded-2xl p-5 shadow-sm border border-slate-200 dark:border-yt-border flex flex-col gap-4">
+                
+                <!-- リストヘッダー -->
+                <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200/80 dark:border-yt-border">
+                    <div class="flex items-center gap-2">
+                        <h2 class="text-base font-bold">記録一覧・個別調整</h2>
+                        <span id="stampCountBadge" class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-yt-red/15 text-yt-red">0件</span>
+                    </div>
+
+                    <div class="flex items-center gap-2">
+                        <!-- 表示順切替ボタン -->
+                        <button 
+                            id="toggleSortOrderBtn" 
+                            type="button"
+                            class="text-xs font-semibold px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-yt-dark hover:bg-slate-200 dark:hover:bg-yt-cardHover border border-slate-200 dark:border-yt-border text-slate-700 dark:text-slate-300 transition flex items-center gap-1.5"
+                            title="一覧の表示順序を切り替えます（出力は常に昇順です）"
+                        >
+                            <i class="fa-solid fa-arrow-down-wide-short" id="sortIcon"></i>
+                            <span id="sortLabel">新しい順</span>
+                        </button>
+
+                        <!-- 全削除ボタン -->
+                        <button 
+                            id="clearAllStampsBtn" 
+                            type="button"
+                            class="text-xs font-semibold px-3 py-1.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-600 dark:text-rose-400 transition flex items-center gap-1.5"
+                        >
+                            <i class="fa-regular fa-trash-can"></i>
+                            <span>全消去</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 全タイムスタンプ一括オフセット補正バー -->
+                <div class="bg-slate-100/80 dark:bg-yt-dark/80 rounded-xl p-3 border border-slate-200/70 dark:border-yt-border flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div class="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300">
+                        <i class="fa-solid fa-clock-rotate-left text-yt-red"></i>
+                        <span>全記録を一括ズレ補正:</span>
+                    </div>
+                    <div class="flex items-center gap-1 flex-wrap">
+                        <button type="button" data-bulk-offset="-60" class="bulk-offset-btn px-2 py-1 text-xs font-mono font-semibold rounded-lg bg-white dark:bg-yt-card hover:bg-slate-200 dark:hover:bg-yt-cardHover border border-slate-200 dark:border-yt-border transition">-1m</button>
+                        <button type="button" data-bulk-offset="-10" class="bulk-offset-btn px-2 py-1 text-xs font-mono font-semibold rounded-lg bg-white dark:bg-yt-card hover:bg-slate-200 dark:hover:bg-yt-cardHover border border-slate-200 dark:border-yt-border transition">-10s</button>
+                        <button type="button" data-bulk-offset="-5" class="bulk-offset-btn px-2 py-1 text-xs font-mono font-semibold rounded-lg bg-white dark:bg-yt-card hover:bg-slate-200 dark:hover:bg-yt-cardHover border border-slate-200 dark:border-yt-border transition">-5s</button>
+                        <button type="button" data-bulk-offset="-1" class="bulk-offset-btn px-2 py-1 text-xs font-mono font-semibold rounded-lg bg-white dark:bg-yt-card hover:bg-slate-200 dark:hover:bg-yt-cardHover border border-slate-200 dark:border-yt-border transition">-1s</button>
+                        <button type="button" data-bulk-offset="1" class="bulk-offset-btn px-2 py-1 text-xs font-mono font-semibold rounded-lg bg-white dark:bg-yt-card hover:bg-slate-200 dark:hover:bg-yt-cardHover border border-slate-200 dark:border-yt-border transition">+1s</button>
+                        <button type="button" data-bulk-offset="5" class="bulk-offset-btn px-2 py-1 text-xs font-mono font-semibold rounded-lg bg-white dark:bg-yt-card hover:bg-slate-200 dark:hover:bg-yt-cardHover border border-slate-200 dark:border-yt-border transition">+5s</button>
+                        <button type="button" data-bulk-offset="10" class="bulk-offset-btn px-2 py-1 text-xs font-mono font-semibold rounded-lg bg-white dark:bg-yt-card hover:bg-slate-200 dark:hover:bg-yt-cardHover border border-slate-200 dark:border-yt-border transition">+10s</button>
+                        <button type="button" data-bulk-offset="60" class="bulk-offset-btn px-2 py-1 text-xs font-mono font-semibold rounded-lg bg-white dark:bg-yt-card hover:bg-slate-200 dark:hover:bg-yt-cardHover border border-slate-200 dark:border-yt-border transition">+1m</button>
+                    </div>
+                </div>
+
+                <!-- リストコンテナ -->
+                <div id="stampsListContainer" class="flex flex-col gap-2">
+                    <!-- JSで動的生成 -->
+                </div>
+
+                <!-- 空状態プレースホルダー -->
+                <div id="emptyStampsState" class="py-10 px-4 text-center border border-dashed border-slate-300 dark:border-yt-border rounded-xl flex flex-col items-center justify-center gap-2">
+                    <div class="w-11 h-11 rounded-full bg-slate-100 dark:bg-yt-dark flex items-center justify-center text-slate-400">
+                        <i class="fa-solid fa-list-ol text-lg"></i>
+                    </div>
+                    <p class="text-sm font-semibold text-slate-600 dark:text-slate-300">タイムスタンプはまだありません</p>
+                    <p class="text-xs text-slate-400 max-w-xs">「配信開始」を押してから「タイムスタンプを記録」を押すと、経過時間がここに並びます。</p>
+                </div>
+            </section>
+        </div>
+    </main>
+
+    <!-- 主な機能と使い方ガイドセクション -->
+    <section aria-labelledby="usageGuideHeading" class="w-full max-w-6xl mx-auto px-4 pb-12 pt-2">
+        <div class="bg-white dark:bg-yt-card rounded-2xl p-6 sm:p-8 shadow-sm border border-slate-200 dark:border-yt-border">
+            <div class="flex items-center gap-2.5 pb-4 mb-6 border-b border-slate-200/80 dark:border-yt-border">
+                <div class="w-8 h-8 rounded-lg bg-yt-red/15 text-yt-red flex items-center justify-center shrink-0">
+                    <i class="fa-solid fa-book-open text-sm"></i>
+                </div>
+                <div>
+                    <h2 id="usageGuideHeading" class="text-base sm:text-lg font-bold tracking-tight">主な機能と使い方</h2>
+                    <p class="text-xs text-slate-500 dark:text-slate-400">配信中のリアルタイム記録からコメント・概要欄への貼り付け手順</p>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
+                <!-- 1. 経過時間タイマーと押し忘れ補正機能 -->
+                <div class="p-4 sm:p-5 rounded-xl bg-slate-50 dark:bg-yt-dark border border-slate-200/80 dark:border-yt-border flex flex-col gap-2">
+                    <div class="flex items-center gap-2.5">
+                        <span class="w-6 h-6 rounded-full bg-yt-red text-white font-mono text-xs font-extrabold flex items-center justify-center shrink-0">1</span>
+                        <h3 class="text-sm sm:text-base font-bold text-slate-900 dark:text-white">経過時間タイマーと押し忘れ補正機能</h3>
+                    </div>
+                    <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                        「配信開始 (0:00)」を押すとカウントアップが始まります（未開始のまま「タイムスタンプを記録」を押しても自動でカウントが始まります）。
+                    </p>
+                    <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                        <strong class="text-slate-900 dark:text-white font-semibold">押し忘れた場合：</strong>右上の<strong class="text-yt-red font-semibold">「開始時刻補正」</strong>ボタンから「実際の配信開始時刻（24時間表記）」または「現在の経過時間（例: <code class="font-mono text-xs px-1.5 py-0.5 rounded bg-slate-200 dark:bg-yt-card">15:30</code>）」を入力して即座に同期できます。また、タイマー下部の <code class="font-mono text-xs px-1 py-0.5 rounded bg-slate-200 dark:bg-yt-card">-10s / -1s / +1s / +10s</code> でリアルタイムの微調整も可能です。
+                    </p>
+                </div>
+
+                <!-- 2. ワンタップ記録 ＆ クイックタグ -->
+                <div class="p-4 sm:p-5 rounded-xl bg-slate-50 dark:bg-yt-dark border border-slate-200/80 dark:border-yt-border flex flex-col gap-2">
+                    <div class="flex items-center gap-2.5">
+                        <span class="w-6 h-6 rounded-full bg-yt-red text-white font-mono text-xs font-extrabold flex items-center justify-center shrink-0">2</span>
+                        <h3 class="text-sm sm:text-base font-bold text-slate-900 dark:text-white">ワンタップ記録 ＆ クイックタグ</h3>
+                    </div>
+                    <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                        「配信開始」「雑談」「見どころ」「神プレイ」「草」などのタグをタップするとメモ欄に自動入力され、赤い「タイムスタンプを記録」ボタン（または <code class="font-mono text-xs px-1.5 py-0.5 rounded bg-slate-200 dark:bg-yt-card">Enter</code> キー）で即座に記録できます。
+                    </p>
+                    <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                        タグ内容は「タグ編集」から配信スタイルに合わせて自由にカスタマイズ・保存が可能です。
+                    </p>
+                </div>
+
+                <!-- 3. 個別調整 ＆ 一括オフセット補正 -->
+                <div class="p-4 sm:p-5 rounded-xl bg-slate-50 dark:bg-yt-dark border border-slate-200/80 dark:border-yt-border flex flex-col gap-2">
+                    <div class="flex items-center gap-2.5">
+                        <span class="w-6 h-6 rounded-full bg-yt-red text-white font-mono text-xs font-extrabold flex items-center justify-center shrink-0">3</span>
+                        <h3 class="text-sm sm:text-base font-bold text-slate-900 dark:text-white">個別調整 ＆ 一括オフセット補正</h3>
+                    </div>
+                    <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                        記録した各行で <code class="font-mono text-xs px-1.5 py-0.5 rounded bg-slate-200 dark:bg-yt-card">-1</code> / <code class="font-mono text-xs px-1.5 py-0.5 rounded bg-slate-200 dark:bg-yt-card">+1</code> 秒の微調整や時間の直接書き換え、メモの編集ができます。
+                    </p>
+                    <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                        「全記録を一括ズレ補正（<code class="font-mono text-xs px-1 py-0.5 rounded bg-slate-200 dark:bg-yt-card">-1m</code> 〜 <code class="font-mono text-xs px-1 py-0.5 rounded bg-slate-200 dark:bg-yt-card">+1m</code>）」を使うと、記録済みの全タイムスタンプの時間をまとめて前後にずらせます。
+                    </p>
+                </div>
+
+                <!-- 4. YouTube貼り付け用出力 -->
+                <div class="p-4 sm:p-5 rounded-xl bg-slate-50 dark:bg-yt-dark border border-slate-200/80 dark:border-yt-border flex flex-col gap-2">
+                    <div class="flex items-center gap-2.5">
+                        <span class="w-6 h-6 rounded-full bg-yt-red text-white font-mono text-xs font-extrabold flex items-center justify-center shrink-0">4</span>
+                        <h3 class="text-sm sm:text-base font-bold text-slate-900 dark:text-white">YouTube貼り付け用出力</h3>
+                    </div>
+                    <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                        「YouTube用にコピー」を押すと、一覧の表示順に関わらず<strong class="text-slate-900 dark:text-white font-semibold">常に時系列順（昇順）</strong>に並んだ状態でクリップボードにコピーされ、そのままYouTubeのコメント欄や概要欄に貼り付けられます。
+                    </p>
+                    <p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                        ※ 記録データはブラウザに自動保存されるため、誤ってページを再読み込みしても消えません。
+                    </p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- モーダル1：配信開始時刻の手動設定・押し忘れ逆算 -->
+    <div id="startTimeModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/70 backdrop-blur-xs">
+        <div class="bg-white dark:bg-yt-card rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 dark:border-yt-border animate-slide-in">
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="text-lg font-bold flex items-center gap-2">
+                    <i class="fa-solid fa-sliders text-yt-red"></i>
+                    <span>配信開始時刻・経過時間の設定</span>
+                </h3>
+                <button type="button" class="close-modal-btn text-slate-400 hover:text-slate-600 dark:hover:text-white p-1">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+            
+            <p class="text-xs text-slate-500 dark:text-slate-400 mb-4 leading-relaxed">
+                「配信が始まってから押し忘れた！」という場合、実際の配信開始時刻または現在の経過時間を入力してタイマーを同期できます。
+            </p>
+
+            <div class="flex flex-col gap-4">
+                <!-- 方法A: 実際の配信開始時刻（時:分:秒）から逆算 -->
+                <div class="p-3.5 rounded-xl bg-slate-100 dark:bg-yt-dark border border-slate-200 dark:border-yt-border">
+                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">
+                        方法①：実際の配信開始時刻（24時間表記）を指定
+                    </label>
+                    <div class="flex items-center gap-2">
+                        <input 
+                            type="time" 
+                            step="1" 
+                            id="manualStartClockInput" 
+                            class="flex-1 px-3 py-2 rounded-lg bg-white dark:bg-yt-card border border-slate-300 dark:border-yt-border font-mono text-sm outline-none focus:border-yt-red"
+                        >
+                        <button 
+                            id="applyStartClockBtn" 
+                            type="button"
+                            class="px-4 py-2 rounded-lg bg-yt-red hover:bg-yt-redHover text-white font-bold text-xs transition shrink-0"
+                        >
+                            この時刻から計算
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 方法B: 現在の経過時間（H:MM:SS または MM:SS）を直接指定 -->
+                <div class="p-3.5 rounded-xl bg-slate-100 dark:bg-yt-dark border border-slate-200 dark:border-yt-border">
+                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">
+                        方法②：現在の経過時間を直接セット（例: 15:30 または 1:05:00）
+                    </label>
+                    <div class="flex items-center gap-2">
+                        <input 
+                            type="text" 
+                            id="manualElapsedInput" 
+                            placeholder="例: 12:30"
+                            class="flex-1 px-3 py-2 rounded-lg bg-white dark:bg-yt-card border border-slate-300 dark:border-yt-border font-mono text-sm outline-none focus:border-yt-red"
+                        >
+                        <button 
+                            id="applyManualElapsedBtn" 
+                            type="button"
+                            class="px-4 py-2 rounded-lg bg-slate-800 dark:bg-slate-200 text-white dark:text-slate-900 font-bold text-xs hover:opacity-90 transition shrink-0"
+                        >
+                            経過時間をセット
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="mt-5 flex justify-end">
+                <button type="button" class="close-modal-btn px-4 py-2 rounded-xl bg-slate-200 dark:bg-yt-cardHover text-xs font-bold hover:opacity-80 transition">
+                    閉じる
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- モーダル2：プリセットタグ編集 -->
+    <div id="tagsEditModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/70 backdrop-blur-xs">
+        <div class="bg-white dark:bg-yt-card rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 dark:border-yt-border animate-slide-in">
+            <div class="flex items-center justify-between mb-3">
+                <h3 class="text-lg font-bold flex items-center gap-2">
+                    <i class="fa-solid fa-tags text-yt-red"></i>
+                    <span>クイックタグの編集</span>
+                </h3>
+                <button type="button" class="close-modal-btn text-slate-400 hover:text-slate-600 dark:hover:text-white p-1">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mb-3">
+                カンマ（ , ）または改行で区切って入力してください。
+            </p>
+            <textarea 
+                id="tagsEditTextarea" 
+                rows="4" 
+                class="w-full p-3 rounded-xl bg-slate-100 dark:bg-yt-dark border border-slate-300 dark:border-yt-border text-sm outline-none focus:border-yt-red mb-4"
+            ></textarea>
+            <div class="flex items-center justify-between gap-2">
+                <button id="resetDefaultTagsBtn" type="button" class="text-xs text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 underline">
+                    初期タグに戻す
+                </button>
+                <div class="flex gap-2">
+                    <button type="button" class="close-modal-btn px-4 py-2 rounded-xl bg-slate-200 dark:bg-yt-cardHover text-xs font-bold">
+                        キャンセル
+                    </button>
+                    <button id="saveTagsBtn" type="button" class="px-4 py-2 rounded-xl bg-yt-red text-white text-xs font-bold hover:bg-yt-redHover">
+                        保存する
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- モーダル3：確認ダイアログ（confirm()代替） -->
+    <div id="confirmDialogModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/70 backdrop-blur-xs">
+        <div class="bg-white dark:bg-yt-card rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 dark:border-yt-border animate-slide-in">
+            <div class="w-11 h-11 rounded-xl bg-rose-500/15 text-rose-500 flex items-center justify-center mb-3">
+                <i class="fa-solid fa-triangle-exclamation text-xl"></i>
+            </div>
+            <h3 id="confirmDialogTitle" class="text-base font-bold mb-1">確認</h3>
+            <p id="confirmDialogMessage" class="text-xs text-slate-500 dark:text-slate-400 mb-5 leading-relaxed">実行してもよろしいですか？</p>
+            <div class="flex gap-2.5">
+                <button id="confirmDialogCancelBtn" type="button" class="flex-1 py-2.5 px-4 rounded-xl bg-slate-200 dark:bg-yt-cardHover text-xs font-bold hover:opacity-90 transition">
+                    キャンセル
+                </button>
+                <button id="confirmDialogOkBtn" type="button" class="flex-1 py-2.5 px-4 rounded-xl bg-rose-600 text-white text-xs font-bold hover:bg-rose-500 transition">
+                    実行する
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- トースト通知 -->
+    <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-all duration-200 translate-y-2">
+        <div class="bg-neutral-900 dark:bg-neutral-800 text-white text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-full shadow-xl border border-neutral-700 flex items-center gap-2 whitespace-nowrap">
+            <i id="toastIcon" class="fa-solid fa-circle-check text-emerald-400"></i>
+            <span id="toastText">記録しました</span>
+        </div>
+    </div>
+
+    <!-- クリップボードコピー用隠しテキストエリア -->
+    <textarea id="clipboardSink" class="sr-only" aria-hidden="true"></textarea>
+
+    <script>
+        /**
+         * YouTubeライブ タイムスタンプ・レコーダー
+         * 経過時間の高精度トラッキング（Date.now差分ベース）およびYouTubeチャプター形式出力
+         */
+        document.addEventListener('DOMContentLoaded', () => {
+            // ストレージキー
+            const STORAGE_KEY = 'yt_timestamp_recorder_state_v1';
+            const DEFAULT_TAGS = ['配信開始', '雑談', '本編開始', '見どころ', '神プレイ', '草', '休憩', 'エンディング'];
+
+            // アプリケーション状態
+            let state = {
+                isRunning: false,
+                startTimestamp: null, // 配信開始基準のUNIXミリ秒（一時停止中はnull）
+                accumulatedMs: 0,     // 一時停止までに蓄積された経過ミリ秒
+                stamps: [],           // { id, seconds, memo }
+                tags: [...DEFAULT_TAGS],
+                sortOrder: 'desc',    // 'desc' (新しい順) | 'asc' (古い順/時系列)
+                theme: 'dark'
+            };
+
+            let confirmCallback = null;
+            let toastTimer = null;
+
+            // DOM要素参照
+            const htmlEl = document.documentElement;
+            const systemClockEl = document.getElementById('systemClock');
+            const liveBadgeEl = document.getElementById('liveBadge');
+            const startTimeInfoEl = document.getElementById('startTimeInfo');
+            const elapsedDisplayEl = document.getElementById('elapsedDisplay');
+            const timerStatusTextEl = document.getElementById('timerStatusText');
+            const startPauseBtn = document.getElementById('startPauseBtn');
+            const startPauseIcon = document.getElementById('startPauseIcon');
+            const startPauseText = document.getElementById('startPauseText');
+            const resetTimerBtn = document.getElementById('resetTimerBtn');
+            const presetTagsContainer = document.getElementById('presetTagsContainer');
+            const memoInput = document.getElementById('memoInput');
+            const clearMemoBtn = document.getElementById('clearMemoBtn');
+            const stampBtn = document.getElementById('stampBtn');
+            const addZeroChapterBtn = document.getElementById('addZeroChapterBtn');
+            const youtubeOutputPreview = document.getElementById('youtubeOutputPreview');
+            const copyYoutubeFormatBtn = document.getElementById('copyYoutubeFormatBtn');
+            const stampCountBadge = document.getElementById('stampCountBadge');
+            const toggleSortOrderBtn = document.getElementById('toggleSortOrderBtn');
+            const sortIcon = document.getElementById('sortIcon');
+            const sortLabel = document.getElementById('sortLabel');
+            const clearAllStampsBtn = document.getElementById('clearAllStampsBtn');
+            const stampsListContainer = document.getElementById('stampsListContainer');
+            const emptyStampsState = document.getElementById('emptyStampsState');
+            const themeToggleBtn = document.getElementById('themeToggleBtn');
+            const themeIcon = document.getElementById('themeIcon');
+
+            // モーダル要素
+            const startTimeModal = document.getElementById('startTimeModal');
+            const openStartTimeModalBtn = document.getElementById('openStartTimeModalBtn');
+            const manualStartClockInput = document.getElementById('manualStartClockInput');
+            const applyStartClockBtn = document.getElementById('applyStartClockBtn');
+            const manualElapsedInput = document.getElementById('manualElapsedInput');
+            const applyManualElapsedBtn = document.getElementById('applyManualElapsedBtn');
+
+            const tagsEditModal = document.getElementById('tagsEditModal');
+            const editTagsBtn = document.getElementById('editTagsBtn');
+            const tagsEditTextarea = document.getElementById('tagsEditTextarea');
+            const resetDefaultTagsBtn = document.getElementById('resetDefaultTagsBtn');
+            const saveTagsBtn = document.getElementById('saveTagsBtn');
+
+            const confirmDialogModal = document.getElementById('confirmDialogModal');
+            const confirmDialogTitle = document.getElementById('confirmDialogTitle');
+            const confirmDialogMessage = document.getElementById('confirmDialogMessage');
+            const confirmDialogCancelBtn = document.getElementById('confirmDialogCancelBtn');
+            const confirmDialogOkBtn = document.getElementById('confirmDialogOkBtn');
+
+            const toastEl = document.getElementById('toast');
+            const toastIcon = document.getElementById('toastIcon');
+            const toastText = document.getElementById('toastText');
+            const clipboardSink = document.getElementById('clipboardSink');
+
+            // ==========================================
+            // ユーティリティ関数
+            // ==========================================
+
+            /**
+             * 秒数をYouTubeタイムスタンプ仕様の文字列に変換する
+             * 1時間未満: M:SS (例: 0:00, 9:05, 59:59)
+             * 1時間以上: H:MM:SS (例: 1:00:00, 12:34:56)
+             * @param {number} totalSeconds 
+             * @returns {string}
+             */
+            function formatYouTubeTime(totalSeconds) {
+                const sec = Math.max(0, Math.floor(totalSeconds));
+                const hours = Math.floor(sec / 3600);
+                const minutes = Math.floor((sec % 3600) / 60);
+                const seconds = sec % 60;
+
+                const ss = String(seconds).padStart(2, '0');
+                if (hours > 0) {
+                    const mm = String(minutes).padStart(2, '0');
+                    return `${hours}:${mm}:${ss}`;
+                } else {
+                    return `${minutes}:${ss}`;
+                }
+            }
+
+            /**
+             * "H:MM:SS" または "MM:SS" または秒数文字列を秒数(number)にパースする
+             * @param {string} str 
+             * @returns {number|null}
+             */
+            function parseYouTubeTime(str) {
+                const cleaned = str.trim();
+                if (!cleaned) return null;
+
+                // 数字のみの場合は秒として扱う
+                if (/^\d+$/.test(cleaned)) {
+                    return parseInt(cleaned, 10);
+                }
+
+                const parts = cleaned.split(':').map(p => p.trim());
+                if (parts.some(p => !/^\d+$/.test(p))) return null;
+
+                if (parts.length === 2) {
+                    const m = parseInt(parts[0], 10);
+                    const s = parseInt(parts[1], 10);
+                    if (s >= 60) return null;
+                    return m * 60 + s;
+                } else if (parts.length === 3) {
+                    const h = parseInt(parts[0], 10);
+                    const m = parseInt(parts[1], 10);
+                    const s = parseInt(parts[2], 10);
+                    if (m >= 60 || s >= 60) return null;
+                    return h * 3600 + m * 60 + s;
+                }
+                return null;
+            }
+
+            /**
+             * 現在の経過ミリ秒を取得する
+             */
+            function getCurrentElapsedMs() {
+                if (state.isRunning && state.startTimestamp !== null) {
+                    return Math.max(0, state.accumulatedMs + (Date.now() - state.startTimestamp));
+                }
+                return Math.max(0, state.accumulatedMs);
+            }
+
+            /**
+             * 現在の経過秒数（整数）を取得する
+             */
+            function getCurrentElapsedSeconds() {
+                return Math.floor(getCurrentElapsedMs() / 1000);
+            }
+
+            /**
+             * トースト通知を表示
+             */
+            function showToast(message, type = 'success') {
+                if (toastTimer) clearTimeout(toastTimer);
+                toastText.textContent = message;
+
+                toastIcon.className = 'fa-solid ';
+                if (type === 'error') {
+                    toastIcon.className += 'fa-circle-exclamation text-rose-400';
+                } else if (type === 'info') {
+                    toastIcon.className += 'fa-clipboard-check text-sky-400';
+                } else {
+                    toastIcon.className += 'fa-circle-check text-emerald-400';
+                }
+
+                toastEl.classList.remove('opacity-0', 'translate-y-2');
+                toastEl.classList.add('opacity-100', 'translate-y-0');
+
+                toastTimer = setTimeout(() => {
+                    toastEl.classList.remove('opacity-100', 'translate-y-0');
+                    toastEl.classList.add('opacity-0', 'translate-y-2');
+                }, 2200);
+            }
+
+            /**
+             * クリップボードコピー処理（iFrame環境対応）
+             */
+            function copyTextToClipboard(text, successMessage) {
+                try {
+                    clipboardSink.value = text;
+                    clipboardSink.select();
+                    clipboardSink.setSelectionRange(0, 99999);
+                    const ok = document.execCommand('copy');
+                    if (ok) {
+                        showToast(successMessage, 'info');
+                    } else {
+                        throw new Error('copy failed');
+                    }
+                } catch (err) {
+                    console.error(err);
+                    showToast('コピーに失敗しました', 'error');
+                }
+            }
+
+            /**
+             * カスタム確認ダイアログを表示
+             */
+            function openConfirmDialog(title, message, onConfirm) {
+                confirmDialogTitle.textContent = title;
+                confirmDialogMessage.textContent = message;
+                confirmCallback = onConfirm;
+                confirmDialogModal.classList.remove('hidden');
+                confirmDialogModal.classList.add('flex');
+            }
+
+            function closeConfirmDialog() {
+                confirmDialogModal.classList.add('hidden');
+                confirmDialogModal.classList.remove('flex');
+                confirmCallback = null;
+            }
+
+            /**
+             * HTMLエスケープ
+             */
+            function escapeHtml(str) {
+                if (!str) return '';
+                return str
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;')
+                    .replace(/'/g, '&#039;');
+            }
+
+            // ==========================================
+            // ストレージ管理
+            // ==========================================
+
+            function saveState() {
+                try {
+                    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+                } catch (e) {
+                    console.error('状態保存エラー:', e);
+                }
+            }
+
+            function loadState() {
+                try {
+                    const raw = localStorage.getItem(STORAGE_KEY);
+                    if (raw) {
+                        const parsed = JSON.parse(raw);
+                        state = { ...state, ...parsed };
+                    }
+                } catch (e) {
+                    console.error('状態読み込みエラー:', e);
+                }
+            }
+
+            // ==========================================
+            // テーマ管理
+            // ==========================================
+
+            function applyTheme() {
+                if (state.theme === 'dark') {
+                    htmlEl.classList.add('dark');
+                    themeIcon.className = 'fa-solid fa-sun text-amber-400';
+                } else {
+                    htmlEl.classList.remove('dark');
+                    themeIcon.className = 'fa-solid fa-moon text-slate-600';
+                }
+            }
+
+            themeToggleBtn.addEventListener('click', () => {
+                state.theme = state.theme === 'dark' ? 'light' : 'dark';
+                applyTheme();
+                saveState();
+            });
+
+            // ==========================================
+            // タイマー制御 ＆ 表示更新
+            // ==========================================
+
+            function updateTimerUI() {
+                // システム時計更新
+                const now = new Date();
+                systemClockEl.textContent = now.toTimeString().split(' ')[0];
+
+                // 経過時間計算と表示
+                const elapsedSec = getCurrentElapsedSeconds();
+                elapsedDisplayEl.textContent = formatYouTubeTime(elapsedSec);
+
+                // 開始時刻推定表示
+                if (state.isRunning || state.accumulatedMs > 0) {
+                    const estimatedStart = new Date(Date.now() - getCurrentElapsedMs());
+                    const hh = String(estimatedStart.getHours()).padStart(2, '0');
+                    const mm = String(estimatedStart.getMinutes()).padStart(2, '0');
+                    const ss = String(estimatedStart.getSeconds()).padStart(2, '0');
+                    startTimeInfoEl.textContent = `基準開始: ${hh}:${mm}:${ss}`;
+                } else {
+                    startTimeInfoEl.textContent = '開始: 未設定';
+                }
+
+                // ボタン・バッジ状態の同期
+                if (state.isRunning) {
+                    liveBadgeEl.classList.remove('hidden');
+                    liveBadgeEl.classList.add('inline-flex');
+                    timerStatusTextEl.textContent = '計測中';
+                    timerStatusTextEl.className = 'px-2 py-0.5 rounded bg-yt-red/15 text-yt-red font-bold';
+
+                    startPauseBtn.className = 'col-span-2 py-2.5 px-4 rounded-xl bg-amber-600 hover:bg-amber-500 active:scale-[0.98] text-white font-bold text-sm transition flex items-center justify-center gap-2 shadow-sm cursor-pointer';
+                    startPauseIcon.className = 'fa-solid fa-pause';
+                    startPauseText.textContent = '一時停止';
+                } else {
+                    liveBadgeEl.classList.add('hidden');
+                    liveBadgeEl.classList.remove('inline-flex');
+                    
+                    if (state.accumulatedMs > 0) {
+                        timerStatusTextEl.textContent = '一時停止中';
+                        timerStatusTextEl.className = 'px-2 py-0.5 rounded bg-amber-500/15 text-amber-500 font-bold';
+                        startPauseText.textContent = '計測を再開';
+                    } else {
+                        timerStatusTextEl.textContent = '待機中';
+                        timerStatusTextEl.className = 'px-2 py-0.5 rounded bg-slate-200 dark:bg-yt-card text-slate-600 dark:text-slate-300 font-medium';
+                        startPauseText.textContent = '配信開始 (0:00)';
+                    }
+
+                    startPauseBtn.className = 'col-span-2 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white font-bold text-sm transition flex items-center justify-center gap-2 shadow-sm cursor-pointer';
+                    startPauseIcon.className = 'fa-solid fa-play';
+                }
+            }
+
+            // 開始 / 一時停止トグル
+            startPauseBtn.addEventListener('click', () => {
+                if (state.isRunning) {
+                    // 一時停止処理
+                    state.accumulatedMs = getCurrentElapsedMs();
+                    state.startTimestamp = null;
+                    state.isRunning = false;
+                    showToast('タイマーを一時停止しました', 'info');
+                } else {
+                    // 開始処理
+                    state.startTimestamp = Date.now();
+                    state.isRunning = true;
+                    showToast('タイマーを開始しました');
+                }
+                saveState();
+                updateTimerUI();
+            });
+
+            // タイマーリセット
+            resetTimerBtn.addEventListener('click', () => {
+                openConfirmDialog(
+                    'タイマーを 0:00 にリセットしますか？',
+                    '現在の経過時間カウントのみが 0:00 に戻ります。（記録済みのタイムスタンプ一覧は消えません）',
+                    () => {
+                        state.isRunning = false;
+                        state.startTimestamp = null;
+                        state.accumulatedMs = 0;
+                        saveState();
+                        updateTimerUI();
+                        showToast('タイマーをリセットしました', 'info');
+                    }
+                );
+            });
+
+            // リアルタイム経過時間微調整（-10s, -1s, +1s, +10s）
+            document.querySelectorAll('.timer-adj-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const deltaSec = parseInt(btn.dataset.timerAdjust, 10);
+                    const deltaMs = deltaSec * 1000;
+
+                    if (state.isRunning) {
+                        const current = getCurrentElapsedMs();
+                        const next = Math.max(0, current + deltaMs);
+                        state.accumulatedMs = next;
+                        state.startTimestamp = Date.now();
+                    } else {
+                        state.accumulatedMs = Math.max(0, state.accumulatedMs + deltaMs);
+                    }
+                    saveState();
+                    updateTimerUI();
+                    showToast(`経過時間を ${deltaSec > 0 ? '+' : ''}${deltaSec}秒 調整しました`, 'info');
+                });
+            });
+
+            // ==========================================
+            // タイムスタンプ記録 ＆ 編集ロジック
+            // ==========================================
+
+            /**
+             * タイムスタンプを追加する
+             */
+            function addStamp(customSeconds = null, customMemo = null) {
+                const sec = customSeconds !== null ? customSeconds : getCurrentElapsedSeconds();
+                const memo = customMemo !== null ? customMemo : memoInput.value.trim();
+
+                // タイマー未開始の状態で通常記録ボタンを押した場合は自動的にタイマーもスタートさせる便利仕様
+                if (customSeconds === null && !state.isRunning && state.accumulatedMs === 0) {
+                    state.startTimestamp = Date.now();
+                    state.isRunning = true;
+                    updateTimerUI();
+                }
+
+                const newStamp = {
+                    id: Date.now().toString() + Math.random().toString(36).substring(2, 6),
+                    seconds: Math.max(0, Math.floor(sec)),
+                    memo: memo
+                };
+
+                state.stamps.push(newStamp);
+                saveState();
+
+                if (customMemo === null && memoInput.value) {
+                    memoInput.value = '';
+                    clearMemoBtn.classList.add('hidden');
+                }
+
+                if (navigator.vibrate) navigator.vibrate(25);
+
+                renderAll();
+                const formatted = formatYouTubeTime(newStamp.seconds);
+                showToast(`「${formatted}${newStamp.memo ? ' ' + newStamp.memo : ''}」を記録`);
+            }
+
+            // メイン記録ボタン
+            stampBtn.addEventListener('click', () => addStamp());
+
+            // Enterキーで記録
+            memoInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    addStamp();
+                }
+            });
+
+            // メモ入力クリアボタン表示制御
+            memoInput.addEventListener('input', () => {
+                clearMemoBtn.classList.toggle('hidden', memoInput.value.length === 0);
+            });
+
+            clearMemoBtn.addEventListener('click', () => {
+                memoInput.value = '';
+                clearMemoBtn.classList.add('hidden');
+                memoInput.focus();
+            });
+
+            // 「0:00 配信開始」をワンボタン追加
+            addZeroChapterBtn.addEventListener('click', () => {
+                const existsZero = state.stamps.some(s => s.seconds === 0);
+                if (existsZero) {
+                    showToast('すでに 0:00 の記録が存在します', 'info');
+                    return;
+                }
+                addStamp(0, '配信開始');
+            });
+
+            // 全タイムスタンプ一括オフセット補正
+            document.querySelectorAll('.bulk-offset-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    if (state.stamps.length === 0) {
+                        showToast('補正する記録がありません', 'info');
+                        return;
+                    }
+                    const offsetSec = parseInt(btn.dataset.bulkOffset, 10);
+                    state.stamps = state.stamps.map(s => ({
+                        ...s,
+                        seconds: Math.max(0, s.seconds + offsetSec)
+                    }));
+                    saveState();
+                    renderAll();
+                    showToast(`全${state.stamps.length}件を ${offsetSec > 0 ? '+' : ''}${offsetSec}秒 補正しました`, 'info');
+                });
+            });
+
+            // 表示順切り替え（新しい順 / 時系列昇順）
+            toggleSortOrderBtn.addEventListener('click', () => {
+                state.sortOrder = state.sortOrder === 'desc' ? 'asc' : 'desc';
+                saveState();
+                renderAll();
+            });
+
+            // 全消去
+            clearAllStampsBtn.addEventListener('click', () => {
+                if (state.stamps.length === 0) return;
+                openConfirmDialog(
+                    '記録したタイムスタンプをすべて削除しますか？',
+                    `現在保存されている ${state.stamps.length} 件のタイムスタンプがすべて消去されます。`,
+                    () => {
+                        state.stamps = [];
+                        saveState();
+                        renderAll();
+                        showToast('すべてのタイムスタンプを削除しました', 'info');
+                    }
+                );
+            });
+
+            // YouTube貼付用フォーマット一括コピー
+            copyYoutubeFormatBtn.addEventListener('click', () => {
+                const text = youtubeOutputPreview.value;
+                if (!text.trim()) {
+                    showToast('コピーするタイムスタンプがありません', 'info');
+                    return;
+                }
+                copyTextToClipboard(text, 'YouTube貼り付け用テキストをコピーしました！');
+            });
+
+            // ==========================================
+            // 画面描画（タグ・一覧・YouTube出力プレビュー）
+            // ==========================================
+
+            function renderTags() {
+                presetTagsContainer.innerHTML = '';
+                state.tags.forEach(tag => {
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-yt-dark hover:bg-yt-red/10 dark:hover:bg-yt-red/20 hover:text-yt-red dark:hover:text-red-400 border border-slate-200 dark:border-yt-border text-slate-700 dark:text-slate-300 transition active:scale-95';
+                    btn.textContent = tag;
+                    btn.addEventListener('click', () => {
+                        memoInput.value = tag;
+                        clearMemoBtn.classList.remove('hidden');
+                        memoInput.focus();
+                    });
+                    presetTagsContainer.appendChild(btn);
+                });
+            }
+
+            function renderAll() {
+                // 件数バッジ
+                stampCountBadge.textContent = `${state.stamps.length}件`;
+
+                // ソートボタン表示更新
+                if (state.sortOrder === 'desc') {
+                    sortIcon.className = 'fa-solid fa-arrow-down-wide-short';
+                    sortLabel.textContent = '新しい順';
+                } else {
+                    sortIcon.className = 'fa-solid fa-arrow-up-short-wide';
+                    sortLabel.textContent = '時系列順 (昇順)';
+                }
+
+                // 1. YouTube貼付用出力（常に秒数の昇順で生成）
+                const sortedAsc = [...state.stamps].sort((a, b) => a.seconds - b.seconds);
+                const ytLines = sortedAsc.map(s => {
+                    const timeStr = formatYouTubeTime(s.seconds);
+                    return s.memo ? `${timeStr} ${s.memo}` : timeStr;
+                });
+                youtubeOutputPreview.value = ytLines.join('\n');
+
+                // 2. 記録一覧リストの描画
+                if (state.stamps.length === 0) {
+                    stampsListContainer.innerHTML = '';
+                    emptyStampsState.classList.remove('hidden');
+                    return;
+                }
+
+                emptyStampsState.classList.add('hidden');
+                stampsListContainer.innerHTML = '';
+
+                // 表示用の並び順を決定
+                const displayList = state.sortOrder === 'desc'
+                    ? [...state.stamps].reverse()
+                    : sortedAsc;
+
+                displayList.forEach(item => {
+                    const row = document.createElement('div');
+                    row.className = 'p-3 rounded-xl bg-slate-50 dark:bg-yt-dark border border-slate-200/80 dark:border-yt-border flex flex-col sm:flex-row sm:items-center gap-2.5 transition hover:border-slate-300 dark:hover:border-neutral-600';
+
+                    const formattedTime = formatYouTubeTime(item.seconds);
+
+                    row.innerHTML = `
+                        <div class="flex items-center justify-between sm:justify-start gap-1.5 shrink-0">
+                            <div class="flex items-center gap-1">
+                                <button type="button" class="adj-minus-btn w-7 h-8 rounded-lg bg-white dark:bg-yt-card hover:bg-slate-200 dark:hover:bg-yt-cardHover border border-slate-200 dark:border-yt-border text-xs font-mono font-bold text-slate-600 dark:text-slate-300 transition active:scale-90" title="-1秒">-1</button>
+                                <input 
+                                    type="text" 
+                                    value="${formattedTime}" 
+                                    aria-label="タイムスタンプ時間"
+                                    class="time-edit-input w-20 py-1 px-1.5 text-center font-mono text-sm font-extrabold rounded-lg bg-white dark:bg-yt-card border border-slate-300 dark:border-yt-border text-yt-red focus:border-yt-red outline-none"
+                                >
+                                <button type="button" class="adj-plus-btn w-7 h-8 rounded-lg bg-white dark:bg-yt-card hover:bg-slate-200 dark:hover:bg-yt-cardHover border border-slate-200 dark:border-yt-border text-xs font-mono font-bold text-slate-600 dark:text-slate-300 transition active:scale-90" title="+1秒">+1</button>
+                            </div>
+
+                            <!-- モバイル用の個別コピー・削除ボタン -->
+                            <div class="flex sm:hidden items-center gap-1">
+                                <button type="button" class="copy-single-btn p-2 rounded-lg text-slate-400 hover:text-sky-400 transition" title="この行をコピー">
+                                    <i class="fa-regular fa-copy"></i>
+                                </button>
+                                <button type="button" class="delete-single-btn p-2 rounded-lg text-slate-400 hover:text-rose-500 transition" title="削除">
+                                    <i class="fa-solid fa-trash-can"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- メモ編集欄 -->
+                        <div class="flex-1 flex items-center gap-2">
+                            <input 
+                                type="text" 
+                                value="${escapeHtml(item.memo)}" 
+                                placeholder="メモを入力（例：見どころ）" 
+                                class="memo-edit-input w-full px-3 py-1.5 text-sm rounded-lg bg-white dark:bg-yt-card border border-slate-200 dark:border-yt-border focus:border-yt-red outline-none text-slate-800 dark:text-slate-200 placeholder:text-slate-400"
+                            >
+                        </div>
+
+                        <!-- PC用の個別コピー・削除ボタン -->
+                        <div class="hidden sm:flex items-center gap-1 shrink-0">
+                            <button type="button" class="copy-single-btn p-2 rounded-lg text-slate-400 hover:text-sky-400 hover:bg-slate-200/60 dark:hover:bg-yt-card transition" title="この行をコピー">
+                                <i class="fa-regular fa-copy text-sm"></i>
+                            </button>
+                            <button type="button" class="delete-single-btn p-2 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition" title="削除">
+                                <i class="fa-solid fa-xmark text-base"></i>
+                            </button>
+                        </div>
+                    `;
+
+                    // -1秒ボタン
+                    row.querySelector('.adj-minus-btn').addEventListener('click', () => {
+                        item.seconds = Math.max(0, item.seconds - 1);
+                        saveState();
+                        renderAll();
+                    });
+
+                    // +1秒ボタン
+                    row.querySelector('.adj-plus-btn').addEventListener('click', () => {
+                        item.seconds += 1;
+                        saveState();
+                        renderAll();
+                    });
+
+                    // 時間テキスト直接編集
+                    const timeInput = row.querySelector('.time-edit-input');
+                    const commitTimeEdit = () => {
+                        const parsed = parseYouTubeTime(timeInput.value);
+                        if (parsed !== null) {
+                            item.seconds = parsed;
+                            saveState();
+                            renderAll();
+                        } else {
+                            // 無効な形式なら元に戻す
+                            timeInput.value = formatYouTubeTime(item.seconds);
+                            showToast('時間は「12:34」または「1:23:45」の形式で入力してください', 'error');
+                        }
+                    };
+                    timeInput.addEventListener('blur', commitTimeEdit);
+                    timeInput.addEventListener('keydown', (e) => {
+                        if (e.key === 'Enter') timeInput.blur();
+                    });
+
+                    // メモ編集
+                    const memoEditInput = row.querySelector('.memo-edit-input');
+                    const commitMemoEdit = () => {
+                        const val = memoEditInput.value.trim();
+                        if (item.memo !== val) {
+                            item.memo = val;
+                            saveState();
+                            // 出力プレビューのみ即時更新（フォーカス維持のため全体再描画はしない）
+                            const sorted = [...state.stamps].sort((a, b) => a.seconds - b.seconds);
+                            youtubeOutputPreview.value = sorted.map(s => {
+                                const t = formatYouTubeTime(s.seconds);
+                                return s.memo ? `${t} ${s.memo}` : t;
+                            }).join('\n');
+                        }
+                    };
+                    memoEditInput.addEventListener('input', commitMemoEdit);
+                    memoEditInput.addEventListener('keydown', (e) => {
+                        if (e.key === 'Enter') memoEditInput.blur();
+                    });
+
+                    // 個別コピー（モバイル・PC共通）
+                    row.querySelectorAll('.copy-single-btn').forEach(btn => {
+                        btn.addEventListener('click', () => {
+                            const t = formatYouTubeTime(item.seconds);
+                            const line = item.memo ? `${t} ${item.memo}` : t;
+                            copyTextToClipboard(line, `「${line}」をコピーしました`);
+                        });
+                    });
+
+                    // 個別削除（モバイル・PC共通）
+                    row.querySelectorAll('.delete-single-btn').forEach(btn => {
+                        btn.addEventListener('click', () => {
+                            state.stamps = state.stamps.filter(s => s.id !== item.id);
+                            saveState();
+                            renderAll();
+                            showToast('1件削除しました', 'info');
+                        });
+                    });
+
+                    stampsListContainer.appendChild(row);
+                });
+            }
+
+            // ==========================================
+            // モーダル制御（開始時刻設定・タグ編集・確認）
+            // ==========================================
+
+            // 開始時刻補正モーダルを開く
+            openStartTimeModalBtn.addEventListener('click', () => {
+                // デフォルト値として推定開始時刻または現在時刻をセット
+                const baseDate = (state.isRunning || state.accumulatedMs > 0)
+                    ? new Date(Date.now() - getCurrentElapsedMs())
+                    : new Date();
+                const hh = String(baseDate.getHours()).padStart(2, '0');
+                const mm = String(baseDate.getMinutes()).padStart(2, '0');
+                const ss = String(baseDate.getSeconds()).padStart(2, '0');
+                manualStartClockInput.value = `${hh}:${mm}:${ss}`;
+
+                manualElapsedInput.value = formatYouTubeTime(getCurrentElapsedSeconds());
+
+                startTimeModal.classList.remove('hidden');
+                startTimeModal.classList.add('flex');
+            });
+
+            // 方法①：実際の配信開始時刻（HH:MM:SS）から経過時間を逆算セット
+            applyStartClockBtn.addEventListener('click', () => {
+                const val = manualStartClockInput.value;
+                if (!val) return;
+                const parts = val.split(':').map(Number);
+                const now = new Date();
+                const targetStart = new Date(
+                    now.getFullYear(),
+                    now.getMonth(),
+                    now.getDate(),
+                    parts[0] || 0,
+                    parts[1] || 0,
+                    parts[2] || 0
+                );
+
+                // もし未来の時刻が指定された場合は前日の配信とみなす（日跨ぎ配信対応）
+                if (targetStart.getTime() > now.getTime()) {
+                    targetStart.setDate(targetStart.getDate() - 1);
+                }
+
+                const diffMs = now.getTime() - targetStart.getTime();
+                state.accumulatedMs = diffMs;
+                state.startTimestamp = Date.now();
+                state.isRunning = true;
+
+                saveState();
+                updateTimerUI();
+                startTimeModal.classList.add('hidden');
+                startTimeModal.classList.remove('flex');
+                showToast(`開始時刻 ${val} から経過時間を同期しました`);
+            });
+
+            // 方法②：経過時間を直接セット
+            applyManualElapsedBtn.addEventListener('click', () => {
+                const parsedSec = parseYouTubeTime(manualElapsedInput.value);
+                if (parsedSec === null) {
+                    showToast('「15:30」または「1:05:00」の形式で入力してください', 'error');
+                    return;
+                }
+                state.accumulatedMs = parsedSec * 1000;
+                state.startTimestamp = Date.now();
+                state.isRunning = true;
+
+                saveState();
+                updateTimerUI();
+                startTimeModal.classList.add('hidden');
+                startTimeModal.classList.remove('flex');
+                showToast(`経過時間を ${formatYouTubeTime(parsedSec)} にセットしました`);
+            });
+
+            // タグ編集モーダルを開く
+            editTagsBtn.addEventListener('click', () => {
+                tagsEditTextarea.value = state.tags.join(', ');
+                tagsEditModal.classList.remove('hidden');
+                tagsEditModal.classList.add('flex');
+            });
+
+            resetDefaultTagsBtn.addEventListener('click', () => {
+                tagsEditTextarea.value = DEFAULT_TAGS.join(', ');
+            });
+
+            saveTagsBtn.addEventListener('click', () => {
+                const raw = tagsEditTextarea.value;
+                const newTags = raw
+                    .split(/[,、\n]/)
+                    .map(t => t.trim())
+                    .filter(t => t.length > 0);
+                
+                state.tags = newTags.length > 0 ? newTags : [...DEFAULT_TAGS];
+                saveState();
+                renderTags();
+                tagsEditModal.classList.add('hidden');
+                tagsEditModal.classList.remove('flex');
+                showToast('クイックタグを保存しました');
+            });
+
+            // 汎用モーダル閉じるボタン
+            document.querySelectorAll('.close-modal-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    startTimeModal.classList.add('hidden');
+                    startTimeModal.classList.remove('flex');
+                    tagsEditModal.classList.add('hidden');
+                    tagsEditModal.classList.remove('flex');
+                });
+            });
+
+            // 背景クリックでモーダルを閉じる
+            [startTimeModal, tagsEditModal, confirmDialogModal].forEach(modal => {
+                modal.addEventListener('click', (e) => {
+                    if (e.target === modal) {
+                        modal.classList.add('hidden');
+                        modal.classList.remove('flex');
+                    }
+                });
+            });
+
+            // 確認ダイアログのボタン
+            confirmDialogCancelBtn.addEventListener('click', closeConfirmDialog);
+            confirmDialogOkBtn.addEventListener('click', () => {
+                if (typeof confirmCallback === 'function') {
+                    confirmCallback();
+                }
+                closeConfirmDialog();
+            });
+
+            // ==========================================
+            // 初期化処理
+            // ==========================================
+            loadState();
+            applyTheme();
+            renderTags();
+            renderAll();
+            updateTimerUI();
+
+            // 高精度タイマー更新ループ（250ms間隔で更新し秒の切り替わり遅延を防ぐ）
+            setInterval(updateTimerUI, 250);
+        });
+    </script>
+</body>
+</html>
